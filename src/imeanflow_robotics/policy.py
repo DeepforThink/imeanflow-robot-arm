@@ -144,6 +144,44 @@ class IMeanFlowPolicy(nn.Module):
         return z
 
     @torch.no_grad()
+    def sample_action_chunk_flow(
+        self,
+        obs: Tensor,
+        noise: Tensor | None = None,
+        num_steps: int = 16,
+    ) -> Tensor:
+        """Multi-step Flow-Matching baseline using the auxiliary v-head.
+
+        The v-head predicts the *instantaneous* velocity (the flow-matching target),
+        so integrating it with many Euler steps is exactly a conditional Flow-Matching
+        sampler. Crucially it shares the SAME trained weights as the few-step u-head
+        sampler above, giving a controlled multi-step counterpart: any smoothness /
+        success difference between this and `sample_action_chunk` is attributable to
+        few-step (interval-average u) vs multi-step (instantaneous v) integration, not
+        to a different model. Query the v-head at h=0 (instantaneous).
+        """
+        self.eval()
+        batch_size = obs.shape[0]
+        if noise is None:
+            z = torch.randn(
+                batch_size,
+                self.config.horizon,
+                self.config.action_dim,
+                device=obs.device,
+                dtype=obs.dtype,
+            )
+        else:
+            z = noise
+
+        t_steps = torch.linspace(1.0, 0.0, num_steps + 1, device=obs.device, dtype=obs.dtype)
+        h0 = torch.zeros(batch_size, device=obs.device, dtype=obs.dtype)
+        for i in range(num_steps):
+            dt = t_steps[i] - t_steps[i + 1]
+            _, v = self.model(z, h0, obs)
+            z = z - dt * v
+        return z
+
+    @torch.no_grad()
     def select_action(self, obs: Tensor) -> Tensor:
         """Return one executable action, caching generated chunks internally."""
         if obs.ndim == 1:

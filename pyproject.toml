@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [
-  { name = "Dong" }
+  { name = "Yufu Dong", email = "yf_dong@mail.nankai.edu.cn" }
 ]
 keywords = ["robotics", "imitation-learning", "flow-matching", "mean-flow", "action-generation"]
 dependencies = [

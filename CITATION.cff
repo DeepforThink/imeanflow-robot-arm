@@ -4,7 +4,10 @@ message: "If you use this repository, please cite it as a software project."
 type: software
 authors:
   - family-names: Dong
+    given-names: Yufu
+    affiliation: "Nankai University"
 repository-code: "https://github.com/DeepforThink/imeanflow-robot-arm"
+date-released: "2026-06-02"
 abstract: "A compact no-CFG conditional iMeanFlow implementation for robotic arm action chunk generation."
 keywords:
   - robotics

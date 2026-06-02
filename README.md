@@ -76,13 +76,15 @@ evaluation run on low-dimensional Push-T.
 
 ![iMeanFlow Push-T evaluation rollout](assets/imeanflow_eval_rollout.gif)
 
-The full evaluation artifacts are included in the repository:
+Full evaluation logs, generated videos, and model checkpoints are not committed
+by default. Reproduced runs can be stored locally under `eval_outputs/`,
+`results/`, or `checkpoints/`; those paths are ignored by Git in the public
+release.
 
-- Evaluation log: [eval_outputs/eval_log.json](eval_outputs/eval_log.json)
-- Simulation rollout videos: [eval_outputs/media](eval_outputs/media)
-- Real-world / hardware video: [assets/shiji.mp4](assets/shiji.mp4)
+The real-world preview below is a qualitative demonstration, not a claim of
+robust deployment.
 
-![iMeanFlow real-world video preview](assets/shiji_preview.gif)
+![iMeanFlow real-world preview](assets/shiji_preview.gif)
 
 ## Flow Matching Baseline Result
 

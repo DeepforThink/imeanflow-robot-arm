@@ -8,8 +8,13 @@ __pycache__/
 venv/
 env/
 outputs/
+results/
+eval_outputs/
 checkpoints/
 runs/
+data/
+*.npz
+*.mp4
 *.pt
 *.pth
 *.ckpt
