@@ -1,28 +1,50 @@
-.PHONY: install test train eval sim mujoco3d pushblock pushblock-viewer franka-viewer
+.PHONY: install install-mujoco install-demo test lint nfe-ablation franka-collect franka-train franka-bench franka-compare franka-viewer demo-app
 
 install:
 	pip install -e ".[dev]"
 
+install-mujoco:
+	pip install -e ".[dev,mujoco]"
+
+install-demo:
+	pip install -e ".[dev,demo]"
+
 test:
 	pytest -q
 
-train:
-	python scripts/train_synthetic.py --steps 800
+lint:
+	ruff check src scripts tests
 
-eval:
-	python -m imeanflow_robotics.evaluate --checkpoint checkpoints/imeanflow_synthetic.pt
+nfe-ablation:
+	python scripts/nfe_benchmark.py --steps 800
 
-sim:
-	python scripts/sim_demo.py --train-steps 300
+franka-collect:
+	python scripts/franka_collect_data.py --episodes 160 --save-preview assets/franka_expert_preview.gif
 
-mujoco3d:
-	python scripts/mujoco_3d_demo.py --train-steps 1200
+franka-train:
+	python scripts/franka_train.py --algo bc --steps 3000
+	python scripts/franka_train.py --algo flow_matching --steps 3000
+	python scripts/franka_train.py --algo imeanflow --t-conditioning th --steps 3000
 
-pushblock:
-	python scripts/mujoco_push_block_demo.py --save-data
+franka-bench:
+	python scripts/franka_benchmark.py \
+		--checkpoints \
+			"BC (MSE)=checkpoints/franka_bc.pt" \
+			"Flow Matching=checkpoints/franka_flow_matching.pt" \
+			"iMeanFlow (Ours)=checkpoints/franka_imeanflow_th.pt" \
+		--nfe-list 1 2 4 8 16 --num-seeds 30
 
-pushblock-viewer:
-	python scripts/mujoco_push_block_viewer.py
+franka-compare:
+	python scripts/franka_render_comparison.py \
+		--panels \
+			"BC (MSE):checkpoints/franka_bc.pt:1" \
+			"Flow Matching:checkpoints/franka_flow_matching.pt:2" \
+			"iMeanFlow (Ours):checkpoints/franka_imeanflow_th.pt:2" \
+		--output-gif assets/franka_3way_nfe2.gif \
+		--output-traj assets/franka_3way_nfe2_traj.png
 
 franka-viewer:
 	python scripts/franka_push_block_viewer.py
+
+demo-app:
+	python scripts/demo_app.py

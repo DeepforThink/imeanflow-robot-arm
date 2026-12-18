@@ -4,15 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "imeanflow-robotics"
-version = "0.1.0"
-description = "Improved Mean Flow policy for robotic arm action chunk generation"
+version = "0.2.0"
+description = "Improved Mean Flow policy for robotic arm action chunk generation and Franka Panda simulation benchmarks"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [
   { name = "Yufu Dong", email = "yf_dong@mail.nankai.edu.cn" }
 ]
-keywords = ["robotics", "imitation-learning", "flow-matching", "mean-flow", "action-generation"]
+keywords = ["robotics", "imitation-learning", "flow-matching", "mean-flow", "action-generation", "franka", "mujoco"]
 dependencies = [
   "torch>=2.1",
   "numpy>=1.24",
@@ -27,6 +27,11 @@ dev = [
   "ruff>=0.4"
 ]
 mujoco = [
+  "mujoco>=3.2",
+  "robot_descriptions>=1.23"
+]
+demo = [
+  "gradio>=4.40",
   "mujoco>=3.2",
   "robot_descriptions>=1.23"
 ]

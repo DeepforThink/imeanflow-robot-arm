@@ -1,87 +1,47 @@
 # Project Card
 
-## Project name
+## Project Name
 
-iMeanFlow Robotics
+iMeanFlow Robotics (Simulation Benchmark & Showcase)
 
 ## Scope
 
-This repository implements a compact action-generation policy for robotic arms.
-It is meant for research demonstration, interview discussion, and future
-extension to real imitation-learning datasets.
+A self-contained, reproducible robotics imitation-learning project applying
+no-CFG conditional **Improved Mean Flows (iMeanFlow)** to few-step action chunk
+generation, evaluated end-to-end in simulation with a **7-DoF Franka Panda
+MuJoCo Push-Block** benchmark, matched **Flow Matching** baseline, NFE/latency
+Pareto analysis, side-by-side HUD comparison videos, and an interactive Gradio
+demo.
 
-## Claims
+## What This Repository Provides
 
-The repository demonstrates:
+- **Core Policy (`src/imeanflow_robotics/`)**:
+  - No-CFG conditional `IMeanFlowPolicy` with explicit `(t, h)` dual-time
+    conditioning, `h=0` consistent `v_head` supervision, JVP compound target,
+    built-in `LinearNormalizer`, observation history (`n_obs_steps`), and `EMAModel`.
+  - Matched-architecture `FlowMatchingPolicy` baseline for controlled NFE /
+    latency / smoothness comparisons.
+  - Optional `t_conditioning="h_only"` toggle for direct algorithm ablations.
+- **7-DoF Franka Panda MuJoCo Suite (`franka_env.py` + `scripts/franka_*.py`)**:
+  - Official MuJoCo Menagerie Franka Panda model with 6-DoF damped least-squares
+    IK (top-down orientation stabilization, nullspace posture control, exact
+    joint-limit indexing).
+  - Closed-loop geometric expert for randomized batch demonstration collection.
+  - Mid-episode block perturbation mode to test reactive closed-loop recovery.
+  - Multi-NFE (`1, 2, 4, 8, 16`) quantitative benchmark generating JSON,
+    Markdown tables, and Pareto Frontier figures.
+  - Side-by-side HUD comparison renderer and Gradio interactive showcase app.
+- **Lightweight Sandbox Demos**:
+  - Synthetic arm NFE ablation (`scripts/nfe_benchmark.py`)
+  - 2D planar arm (`scripts/sim_demo.py`) and 3D MuJoCo reaching (`scripts/mujoco_3d_demo.py`)
+- **Cloud + Local Workflow**:
+  - Turnkey Google Colab GPU notebook (`notebooks/colab_train_and_benchmark.ipynb`)
+    for fast training and 50-seed evaluation, paired with lightweight local
+    macOS (Apple Silicon) playback, unit tests, and interactive Gradio showcase.
 
-- a no-CFG conditional iMeanFlow training objective,
-- u/v dual-head action velocity prediction,
-- JVP-based compound velocity training,
-- few-step Euler action chunk generation,
-- a synthetic robotic arm dataset for reproducible smoke tests.
-- a lightweight planar-arm simulation demo with PNG/GIF rollout artifacts.
-- an optional 3D MuJoCo reaching demo with a yaw/shoulder/elbow arm.
-- an early MuJoCo push-block environment with scripted demonstration capture.
-- a Franka Panda MuJoCo viewer built from the official MuJoCo Menagerie assets.
+## Honest Boundaries
 
-It does not claim:
-
-- official iMeanFlow reproduction,
-- state-of-the-art robot performance,
-- validation on a real robot arm.
-- physical-engine benchmark performance.
-- real-world robot validation.
-
-## Suggested evaluation
-
-When connected to real demonstration data, evaluate:
-
-- task success rate,
-- action smoothness,
-- inference latency,
-- performance as a function of NFE,
-- comparison with standard Flow Matching.
-
-## Included demo
-
-Run:
-
-```bash
-python scripts/sim_demo.py --train-steps 300
-```
-
-This trains a small 3-DoF planar reaching policy, rolls it out with
-receding-horizon action chunks, and saves `assets/planar_arm_demo.png` and
-`assets/planar_arm_demo.gif`.
-
-For MuJoCo:
-
-```bash
-pip install -e ".[mujoco]"
-python scripts/mujoco_3d_demo.py --train-steps 1200
-```
-
-This runs the generated joint targets through MuJoCo position actuators and
-saves `assets/mujoco_3d_demo.png` and `assets/mujoco_3d_demo.gif`.
-
-For push-block data collection:
-
-```bash
-python scripts/mujoco_push_block_demo.py --save-data
-python scripts/mujoco_push_block_viewer.py
-```
-
-The scripted demo saves one `.npz` episode and visual artifacts. The viewer is
-intended for manually inspecting contact behavior before scaling up data
-collection.
-
-For a real robot-style push-block viewer:
-
-```bash
-python scripts/franka_push_block_viewer.py
-```
-
-This loads the Franka Panda model through `robot_descriptions`, adds a tabletop
-block-pushing scene, and controls the wrist target with damped least-squares IK.
-It should be used as the project baseline for future Panda/FR3 experiments
-instead of the hand-written 3-DoF prototype.
+- This release focuses exclusively on **simulation** (synthetic, 2D/3D, and
+  7-DoF Franka Panda MuJoCo physics) rather than claiming real-robot deployment.
+- State-based observations are used by default; visual camera encoders can be
+  plugged into `IMeanFlowTransformer._encode_obs` as a natural next step.

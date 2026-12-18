@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import torch
-from torch import Tensor, nn
 import torch.nn.functional as F
+from torch import Tensor, nn
 
 from imeanflow_robotics.config import IMeanFlowConfig
 from imeanflow_robotics.time_embedding import TimestepEmbedder
@@ -20,7 +20,7 @@ class Mlp(nn.Module):
 
 
 class SelfAttention(nn.Module):
-    """Manual attention implementation compatible with torch.func.jvp on CPU."""
+    """Manual attention implementation compatible with torch.func.jvp."""
 
     def __init__(self, hidden_dim: int, num_heads: int):
         super().__init__()
@@ -62,12 +62,11 @@ class TransformerBlock(nn.Module):
 
 
 class IMeanFlowTransformer(nn.Module):
-    """Transformer backbone with shared trunk and u/v action heads.
+    """Observation-conditioned Transformer with shared trunk and u/v action heads.
 
-    The model is conditional on robot observations and the interval length h=t-r.
-    It intentionally does not implement classifier-free guidance. In robot action
-    generation, observation conditioning is usually strong enough, and a fake CFG
-    interface without unconditional training is misleading.
+    Supports both explicit dual-time conditioning `(t, h=t-r)` (default, critical
+    for low-dimensional robotic action spaces) and interval-only `h_only` mode
+    (retained for controlled ablation studies).
     """
 
     def __init__(self, config: IMeanFlowConfig):
@@ -78,10 +77,16 @@ class IMeanFlowTransformer(nn.Module):
         self.action_in = nn.Linear(config.action_dim, hidden_dim)
         self.obs_in = nn.Linear(config.obs_dim, hidden_dim)
         self.h_in = TimestepEmbedder(hidden_dim)
+        self.t_in = TimestepEmbedder(hidden_dim) if config.t_conditioning == "th" else None
 
         self.action_pos = nn.Parameter(torch.randn(1, config.horizon, hidden_dim) * 0.02)
-        self.obs_token = nn.Parameter(torch.randn(1, 1, hidden_dim) * 0.02)
-        self.time_token = nn.Parameter(torch.randn(1, 1, hidden_dim) * 0.02)
+        self.obs_pos = nn.Parameter(torch.randn(1, config.n_obs_steps, hidden_dim) * 0.02)
+        self.h_token = nn.Parameter(torch.randn(1, 1, hidden_dim) * 0.02)
+        self.t_token = (
+            nn.Parameter(torch.randn(1, 1, hidden_dim) * 0.02)
+            if config.t_conditioning == "th"
+            else None
+        )
 
         shared_layers = max(1, config.num_layers - 2)
         head_layers = max(1, config.num_layers - shared_layers)
@@ -113,32 +118,157 @@ class IMeanFlowTransformer(nn.Module):
         nn.init.zeros_(self.v_out[-1].weight)
         nn.init.zeros_(self.v_out[-1].bias)
 
-    def forward(self, noisy_actions: Tensor, h: Tensor, obs: Tensor) -> tuple[Tensor, Tensor]:
-        """Predict average velocity u and auxiliary instantaneous velocity v.
+    def _encode_obs(self, obs: Tensor) -> Tensor:
+        if obs.ndim == 2:
+            obs = obs.unsqueeze(1)
+        if obs.shape[1] != self.config.n_obs_steps:
+            raise ValueError(
+                f"Expected obs sequence length {self.config.n_obs_steps}, got {obs.shape[1]}"
+            )
+        return self.obs_in(obs) + self.obs_pos
+
+    def forward(
+        self,
+        noisy_actions: Tensor,
+        t: Tensor,
+        h: Tensor,
+        obs: Tensor,
+        *,
+        compute_u: bool = True,
+        compute_v: bool = True,
+    ) -> tuple[Tensor | None, Tensor | None]:
+        """Predict average velocity u and/or instantaneous velocity v.
 
         Args:
             noisy_actions: Tensor with shape [B, H, A].
-            h: Interval length t-r, shape [B].
-            obs: Observation vector, shape [B, obs_dim].
+            t: Current flow time in [0, 1], shape [B].
+            h: Interval length t - r in [0, 1], shape [B].
+            obs: Observation tensor, shape [B, obs_dim] or [B, To, obs_dim].
+            compute_u: Whether to evaluate the interval-average velocity head.
+            compute_v: Whether to evaluate the auxiliary instantaneous head.
         """
         batch_size = noisy_actions.shape[0]
 
         action_tokens = self.action_in(noisy_actions) + self.action_pos
-        obs_tokens = self.obs_token.expand(batch_size, -1, -1) + self.obs_in(obs).unsqueeze(1)
-        time_tokens = self.time_token.expand(batch_size, -1, -1) + self.h_in(h).unsqueeze(1)
+        obs_tokens = self._encode_obs(obs)
+        h_tokens = self.h_token.expand(batch_size, -1, -1) + self.h_in(h).unsqueeze(1)
 
-        seq = torch.cat([obs_tokens, time_tokens, action_tokens], dim=1)
+        if self.t_in is not None and self.t_token is not None:
+            t_tokens = self.t_token.expand(batch_size, -1, -1) + self.t_in(t).unsqueeze(1)
+            prefix = [obs_tokens, t_tokens, h_tokens]
+        else:
+            prefix = [obs_tokens, h_tokens]
+
+        action_start = sum(tok.shape[1] for tok in prefix)
+        seq = torch.cat([*prefix, action_tokens], dim=1)
         for layer in self.shared:
             seq = layer(seq)
 
-        u_seq = seq
-        v_seq = seq
-        for layer in self.u_head:
-            u_seq = layer(u_seq)
-        for layer in self.v_head:
-            v_seq = layer(v_seq)
-
-        action_start = 2
-        u = self.u_out(u_seq[:, action_start:])
-        v = self.v_out(v_seq[:, action_start:])
+        u: Tensor | None = None
+        v: Tensor | None = None
+        if compute_u:
+            u_seq = seq
+            for layer in self.u_head:
+                u_seq = layer(u_seq)
+            u = self.u_out(u_seq[:, action_start:])
+        if compute_v:
+            v_seq = seq
+            for layer in self.v_head:
+                v_seq = layer(v_seq)
+            v = self.v_out(v_seq[:, action_start:])
         return u, v
+
+
+class FlowMatchingTransformer(nn.Module):
+    """Standard conditional Flow Matching Transformer with matched depth/width.
+
+    Used as a controlled baseline alongside `IMeanFlowTransformer` so any
+    latency vs. success-rate gap is attributable to the training objective
+    rather than backbone differences.
+    """
+
+    def __init__(self, config: IMeanFlowConfig):
+        super().__init__()
+        self.config = config
+        hidden_dim = config.hidden_dim
+
+        self.action_in = nn.Linear(config.action_dim, hidden_dim)
+        self.obs_in = nn.Linear(config.obs_dim, hidden_dim)
+        self.t_in = TimestepEmbedder(hidden_dim)
+
+        self.action_pos = nn.Parameter(torch.randn(1, config.horizon, hidden_dim) * 0.02)
+        self.obs_pos = nn.Parameter(torch.randn(1, config.n_obs_steps, hidden_dim) * 0.02)
+        self.t_token = nn.Parameter(torch.randn(1, 1, hidden_dim) * 0.02)
+
+        self.blocks = nn.ModuleList(
+            [
+                TransformerBlock(hidden_dim, config.num_heads, config.mlp_ratio, config.dropout)
+                for _ in range(config.num_layers)
+            ]
+        )
+        self.v_out = nn.Sequential(nn.LayerNorm(hidden_dim), nn.Linear(hidden_dim, config.action_dim))
+        nn.init.zeros_(self.v_out[-1].weight)
+        nn.init.zeros_(self.v_out[-1].bias)
+
+    def forward(self, noisy_actions: Tensor, t: Tensor, obs: Tensor) -> Tensor:
+        batch_size = noisy_actions.shape[0]
+        if obs.ndim == 2:
+            obs = obs.unsqueeze(1)
+        if obs.shape[1] != self.config.n_obs_steps:
+            raise ValueError(
+                f"Expected obs sequence length {self.config.n_obs_steps}, got {obs.shape[1]}"
+            )
+
+        action_tokens = self.action_in(noisy_actions) + self.action_pos
+        obs_tokens = self.obs_in(obs) + self.obs_pos
+        t_tokens = self.t_token.expand(batch_size, -1, -1) + self.t_in(t).unsqueeze(1)
+
+        action_start = obs_tokens.shape[1] + 1
+        seq = torch.cat([obs_tokens, t_tokens, action_tokens], dim=1)
+        for layer in self.blocks:
+            seq = layer(seq)
+        return self.v_out(seq[:, action_start:])
+
+
+class BCTransformer(nn.Module):
+    """Deterministic Behavior Cloning Transformer baseline with matched depth/width.
+
+    Predicts an action chunk directly from observations via MSE regression (1-NFE).
+    On multimodal obstacle-avoidance data, deterministic regression averages left
+    and right modes and drives into the obstacle, motivating generative policies.
+    """
+
+    def __init__(self, config: IMeanFlowConfig):
+        super().__init__()
+        self.config = config
+        hidden_dim = config.hidden_dim
+
+        self.obs_in = nn.Linear(config.obs_dim, hidden_dim)
+        self.obs_pos = nn.Parameter(torch.randn(1, config.n_obs_steps, hidden_dim) * 0.02)
+        self.action_queries = nn.Parameter(torch.randn(1, config.horizon, hidden_dim) * 0.02)
+
+        self.blocks = nn.ModuleList(
+            [
+                TransformerBlock(hidden_dim, config.num_heads, config.mlp_ratio, config.dropout)
+                for _ in range(config.num_layers)
+            ]
+        )
+        self.out = nn.Sequential(nn.LayerNorm(hidden_dim), nn.Linear(hidden_dim, config.action_dim))
+
+    def forward(self, obs: Tensor) -> Tensor:
+        batch_size = obs.shape[0]
+        if obs.ndim == 2:
+            obs = obs.unsqueeze(1)
+        if obs.shape[1] != self.config.n_obs_steps:
+            raise ValueError(
+                f"Expected obs sequence length {self.config.n_obs_steps}, got {obs.shape[1]}"
+            )
+
+        obs_tokens = self.obs_in(obs) + self.obs_pos
+        queries = self.action_queries.expand(batch_size, -1, -1)
+        action_start = obs_tokens.shape[1]
+        seq = torch.cat([obs_tokens, queries], dim=1)
+        for layer in self.blocks:
+            seq = layer(seq)
+        return self.out(seq[:, action_start:])
+

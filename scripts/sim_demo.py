@@ -21,7 +21,12 @@ if str(SRC) not in sys.path:
 
 from imeanflow_robotics.config import IMeanFlowConfig
 from imeanflow_robotics.policy import IMeanFlowPolicy
-from imeanflow_robotics.sim import PlanarArm2D, PlanarReachDataset, RolloutResult, rollout_planar_policy
+from imeanflow_robotics.sim import (
+    PlanarArm2D,
+    PlanarReachDataset,
+    RolloutResult,
+    rollout_planar_policy,
+)
 
 
 def parse_args() -> argparse.Namespace:

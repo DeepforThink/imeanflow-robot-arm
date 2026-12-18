@@ -49,7 +49,7 @@ def set_arm_target(data: mujoco.MjData, arm: SimpleArm3D, target_xyz: np.ndarray
 
 
 def print_help() -> None:
-    print("")
+    print()
     print("Interactive Push-Block Viewer")
     print("  W/S: move end-effector +Y / -Y")
     print("  A/D: move end-effector -X / +X")
@@ -57,7 +57,7 @@ def print_help() -> None:
     print("  R: reset end-effector target")
     print("  P: print robot, block, and target state")
     print("  Esc or close the viewer window to exit")
-    print("")
+    print()
 
 
 def main() -> None:

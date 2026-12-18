@@ -187,7 +187,7 @@ def run_episode(args: argparse.Namespace) -> tuple[np.ndarray, np.ndarray, np.nd
                 ]
             )
             obs_history.append(obs)
-            action_history.append(waypoint.copy())
+            action_history.append(data.ctrl[:].copy())
             ee_history.append(ee_xyz)
             block_history.append(current_block_xy)
             renderer.update_scene(data, camera=camera_id)

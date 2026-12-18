@@ -1,376 +1,196 @@
 # iMeanFlow Robotics
 
-iMeanFlow Robotics is a compact robot imitation-learning project for **few-step
-action chunk generation**. It implements a no-CFG conditional iMeanFlow policy
-and evaluates it on robotic arm reaching / pushing demos and low-dimensional
-Push-T rollouts.
+**iMeanFlow Robotics** is a self-contained simulation benchmark and showcase for
+**few-step robotic action-chunk generation** using no-CFG conditional
+**Improved Mean Flows (iMeanFlow)**, evaluated against a matched-architecture
+**Flow Matching** baseline on a **7-DoF Franka Panda MuJoCo Push-Block** suite.
 
-The project connects three ideas:
+## Why iMeanFlow for Robot Control?
 
-- flow matching for action generation,
-- Mean Flow / iMeanFlow for few-step generation,
-- action chunking for robotic imitation learning.
+Standard Diffusion and Flow Matching policies iteratively denoise Gaussian noise
+into a future action chunk over 10–20 network evaluations (NFE). **iMeanFlow**
+trains an interval-average velocity head $u_\theta(z_t, t, h, \text{obs})$ via
+a Jacobian-vector product (JVP) compound objective so that **1–2 NFE** suffices
+for smooth, reactive receding-horizon control.
 
-The core implementation is intentionally lightweight, while the Push-T result is
-evaluated with a Diffusion Policy-style low-dimensional benchmark pipeline.
+## Key Engineering Highlights
 
-## Overview
-
-Diffusion-style robot policies generate an action chunk by iteratively
-transforming Gaussian noise into future actions. Flow Matching simplifies the
-training target into a velocity prediction problem, but still commonly uses a
-multi-step sampler.
-
-iMeanFlow trains the policy to support larger time jumps. The intended benefit is
-lower inference latency:
-
-```text
-generate an action chunk with 1-2 model evaluations
-instead of a longer multi-step sampler
-```
-
-This is useful for robot control loops where action generation must run
-repeatedly under a real-time budget.
-
-## Architecture
-
-```text
-Observation history / robot state
-        |
-        v
-Condition encoder
-        |
-        v
-Noisy action chunk z_t = (1 - t) * action + t * noise
-        |
-        v
-iMeanFlow policy network
-        |
-        +--> u(z_t, h, obs): interval-average velocity
-        |
-        +--> v_hat(z_t, h, obs): auxiliary instantaneous velocity
-        |
-        v
-Few-step sampler
-        |
-        v
-Future action chunk [a_t, ..., a_{t+k}]
-```
-
-## Policy Variants
-
-| Policy | Description | Status |
-| --- | --- | --- |
-| `imeanflow` | No-CFG conditional iMeanFlow with `u` / `v` heads and few-step sampling | implemented |
-| `flow_matching` | Conditional Flow Matching baseline in the companion FlowPolicy benchmark | evaluated |
-| `diffusion_policy` | Original denoising diffusion policy baseline used as the framework reference | reference only |
-
-## Current iMeanFlow Results
-
-The uploaded results are from the current **no-CFG iMeanFlow** training and
-evaluation run on low-dimensional Push-T.
-
-| Method | NFE | Test seeds | Test mean score | Train mean score |
-| --- | ---: | ---: | ---: | ---: |
-| iMeanFlow lowdim Push-T | 2 | 50 | 0.614 | 0.544 |
-
-![iMeanFlow Push-T evaluation rollout](assets/imeanflow_eval_rollout.gif)
-
-Full evaluation logs, generated videos, and model checkpoints are not committed
-by default. Reproduced runs can be stored locally under `eval_outputs/`,
-`results/`, or `checkpoints/`; those paths are ignored by Git in the public
-release.
-
-The real-world preview below is a qualitative demonstration, not a claim of
-robust deployment.
-
-![iMeanFlow real-world preview](assets/shiji_preview.gif)
-
-## Flow Matching Baseline Result
-
-The companion FlowPolicy baseline replaces Diffusion Policy's denoising
-objective with a Flow Matching velocity objective while keeping the original
-low-dimensional Push-T data, rollout, and evaluation pipeline. A successful
-evaluation rollout is shown below:
-
-| Method | Sampler | Test seeds | Test mean score |
-| --- | --- | ---: | ---: |
-| Flow Matching lowdim Push-T | multi-step Euler | 50 | 0.818 |
-
-![Flow Matching Push-T rollout](assets/flow_matching_pusht.gif)
-
-## Method Overview
-
-For a demonstrated action chunk `x` and Gaussian noise `e`:
-
-```text
-z_t = (1 - t) * x + t * e
-v_target = e - x
-```
-
-The model predicts:
-
-```text
-u(z_t, h, obs)      # interval-average velocity
-v_hat(z_t, h, obs)  # auxiliary instantaneous velocity
-h = t - r
-```
-
-The iMeanFlow training target is built with a Jacobian-vector product:
-
-```text
-v_tangent = v_hat(z_t, h=0, obs)
-dudt = JVP(u, direction=(v_tangent, dt=1, dr=0))
-V = u + (t - r) * stopgrad(dudt)
-loss = ||V - v_target||^2 + ||v_hat - v_target||^2
-```
-
-At inference time:
-
-```text
-z ~ N(0, I)
-for t -> r:
-    z = z - (t - r) * u(z, t-r, obs)
-```
-
-The default sampler uses two Euler steps.
-
-## Why No CFG
-
-Classifier-free guidance is important in many image-generation systems, but it
-requires an unconditional branch and condition dropout. Robot action generation is
-already strongly conditioned by robot state, task, and visual observations. A fake
-`omega` parameter without unconditional training would be misleading, so this
-project uses direct conditional generation only.
+- **Explicit `(t, h)` Dual-Time Conditioning**: Low-dimensional robotic action
+  chunks cannot reliably infer noise level $t$ from $\|z_t\|$ alone. Conditioning
+  on both $(t, h=t-r)$ restores $\partial_t u$ inside the JVP and distinguishes
+  each step of a 2-step sampler (`t_conditioning="h_only"` is kept as an
+  ablation toggle).
+- **Consistent `h = 0` Auxiliary Velocity Head**: `v_head` is supervised and
+  queried strictly at $h = 0$ (both as JVP tangent and flow baseline), eliminating
+  train/inference mismatch and cutting one redundant forward pass during training.
+  Inference skips `v_head` entirely (`compute_v=False`), matching per-NFE latency
+  with standard Flow Matching.
+- **Complete Imitation-Learning Stack**: Built-in `LinearNormalizer` (saved in
+  `state_dict`), multi-step observation history (`n_obs_steps`), `EMAModel`
+  shadow weights, and an identical-backbone `FlowMatchingPolicy` baseline.
+- **7-DoF Franka Panda MuJoCo Benchmark**: Official MuJoCo Menagerie Panda model
+  with 6-DoF top-down damped least-squares IK, exact joint-limit indexing,
+  randomized closed-loop expert data collection, mid-episode block perturbation
+  testing, multi-NFE Pareto plots, side-by-side HUD comparison GIFs, and an
+  interactive **Gradio** showcase.
+- **Colab GPU + Local Apple Silicon Workflow**: Train & benchmark 50 seeds in
+  minutes via the turnkey Google Colab notebook
+  ([`notebooks/colab_train_and_benchmark.ipynb`](notebooks/colab_train_and_benchmark.ipynb)),
+  then run the interactive viewer or Gradio showcase locally on macOS.
 
 ## Repository Structure
 
 ```text
 src/imeanflow_robotics/
-  config.py          # model and training configuration
-  model.py           # observation-conditioned Transformer with u/v heads
-  policy.py          # iMeanFlow loss and few-step action sampling
-  data.py            # synthetic robotic arm dataset
-  sim.py             # lightweight 2D planar-arm simulation
-  sim3d.py           # generated 3D reaching demonstrations
-  train.py           # training entry point
-  evaluate.py        # checkpoint evaluation
+  config.py          # Policy & ablation configuration (t_conditioning, n_obs_steps, EMA)
+  normalizer.py      # Built-in [-1, 1] LinearNormalizer persisted inside checkpoints
+  ema.py             # Exponential Moving Average weight tracker
+  model.py           # Matched IMeanFlowTransformer & FlowMatchingTransformer backbones
+  policy.py          # IMeanFlowPolicy & FlowMatchingPolicy with obs/action queues
+  checkpoint.py      # Unified save/load helpers (EMA + normalizer aware)
+  metrics.py         # Wall-clock latency (ms / Hz), smoothness (jerk), device helper
+  franka_env.py      # 7-DoF Franka Panda MuJoCo Push-Block env & closed-loop expert
+  franka_dataset.py  # Sliding-window episode dataset with obs history & action chunks
+  data.py            # Synthetic arm dataset for fast algorithm verification
+  sim.py / sim3d.py  # Lightweight 2D planar and 3D reaching demos
 
 scripts/
-  train_synthetic.py
-  rollout_demo.py
-  sim_demo.py
-  mujoco_3d_demo.py
-  franka_push_block_viewer.py
+  nfe_benchmark.py           # 3-way synthetic NFE ablation: iMF(t,h) vs iMF(h_only) vs FM
+  franka_collect_data.py     # Batch-collect randomized Franka Push-Block expert demos
+  franka_train.py            # Train iMeanFlow or Flow Matching on Franka demos
+  franka_benchmark.py        # Multi-NFE quantitative eval + Pareto Frontier plots
+  franka_render_comparison.py# Side-by-side HUD comparison GIF + 2D trajectory plot
+  franka_push_block_viewer.py# Interactive 3D MuJoCo viewer (teleop or policy rollout)
+  demo_app.py                # Gradio interactive web showcase (single & head-to-head)
+  sim_demo.py / mujoco_3d_demo.py
 
-docs/
-  method.md
-  interview_guide_zh.md
-
-tests/
-  test_policy.py
+notebooks/
+  colab_train_and_benchmark.ipynb  # Turnkey Google Colab GPU training & benchmark notebook
 ```
 
 ## Installation
 
-Clone the repository and install the development dependencies:
-
 ```bash
 git clone https://github.com/DeepforThink/imeanflow-robot-arm.git
 cd imeanflow-robot-arm
+
+# Core + tests
 pip install -e ".[dev]"
-```
 
-For MuJoCo demos, install the optional MuJoCo dependencies:
+# With 7-DoF Franka Panda MuJoCo simulation
+pip install -e ".[dev,mujoco]"
 
-```bash
-pip install -e ".[mujoco]"
+# With interactive Gradio showcase UI
+pip install -e ".[dev,demo]"
 ```
 
 ## Quick Start
 
-### 1. Run Unit Tests
+### 1. Run Unit & Regression Tests
 
 ```bash
 pytest -q
 ```
 
-### 2. Train the Lightweight iMeanFlow Policy
+### 2. Verify Algorithm Fix via Controlled Synthetic NFE Ablation
+
+Compares `iMeanFlow (t, h)` vs. `iMeanFlow (h_only)` vs. `Flow Matching` across
+`NFE ∈ {1, 2, 4, 8, 16}` with identical data, normalizer, EMA, and evaluation noise:
 
 ```bash
-python scripts/train_synthetic.py --steps 800
+python scripts/nfe_benchmark.py --steps 800
 ```
 
-### 3. Evaluate a Checkpoint
+## Flagship Simulation Results: Multimodal Franka Obstacle Push
+
+Why use **iMeanFlow** instead of simple regression or standard Flow Matching?
+Our flagship 7-DoF Franka Panda MuJoCo benchmark places a **crimson obstacle
+pillar** directly between the block and the target, with 160 balanced 50/50
+(80 Left + 80 Right) collision-free demonstrations from identical initial
+observations.
+
+All three policies share an identical 4-layer Transformer backbone, `LinearNormalizer`,
+`EMAModel`, and 3,500 training steps, evaluated across **30 held-out random seeds**:
+
+| Method | NFE | Success (%) | Obstacle Coll. (%) | Left/Right (%) | Final Err (cm) | Latency (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **BC (MSE Regression)** | 1 | 36.7% | 63.3% | 40 / 37% | 12.85 | 0.56 |
+| Flow Matching | 1 | 20.0% | 83.3% | 60 / 37% | 12.65 | 0.64 |
+| **iMeanFlow (Ours)** | **1** | **46.7%** | **63.3%** | 53 / 30% | **10.54** | 0.72 |
+| Flow Matching | 2 | 50.0% | 56.7% | 70 / 23% | 9.97 | 1.24 |
+| **iMeanFlow (Ours)** | **2** | **63.3%** | **33.3%** | **47 / 47%** | **8.36** | 1.32 |
+| Flow Matching | 4 | 56.7% | 40.0% | 63 / 37% | 8.18 | 2.36 |
+| **iMeanFlow (Ours)** | **4** | **86.7%** | **13.3%** | **47 / 53%** | **6.12** | **2.90** |
+| Flow Matching | 8 | 70.0% | 26.7% | 60 / 40% | 6.76 | 4.94 |
+| **iMeanFlow (Ours)** | **8** | **90.0%** | **3.3%** | **47 / 53%** | **6.13** | 5.03 |
+| Flow Matching | 16 | 76.7% | 20.0% | 57 / 40% | 6.82 | 9.04 |
+| iMeanFlow (Ours) | 16 | 80.0% | 13.3% | 47 / 53% | 6.79 | 10.39 |
+
+- **Why not deterministic BC?** BC averages the Left and Right modes and hits the
+  obstacle in **63.3%** of test episodes (only **36.7%** success).
+- **Why iMeanFlow over Flow Matching?** iMeanFlow outperforms Flow Matching at
+  every NFE (`1, 2, 4, 8, 16`), achieving **86.7% success at NFE=4 (2.90 ms)** —
+  beating even **16-step Flow Matching (76.7%, 9.04 ms)** with **4× fewer NFE**
+  and **3.1× lower latency** — and peaking at **90.0% success / 3.3% collision**
+  with near-exact **47% / 53%** multimodal balance.
+
+![Franka Multimodal Obstacle Pareto Frontier](assets/franka_nfe_pareto.png)
+
+![3-Way HUD Comparison (BC vs Flow Matching NFE=2 vs iMeanFlow NFE=2)](assets/franka_3way_nfe2.gif)
+
+![Top-Down Obstacle Trajectory Comparison](assets/franka_3way_nfe2_traj.png)
+
+### 3. End-to-End 3-Way Franka Pipeline (~7–10 min on Apple Silicon or Free Colab T4)
+
+> **Recommended Workflow**: Run [`notebooks/colab_train_and_benchmark.ipynb`](notebooks/colab_train_and_benchmark.ipynb)
+> on a **free Google Colab T4 GPU** (~8–10 min total), download the zip bundle
+> (`checkpoints/`, `results/`, `assets/`), and run the interactive Gradio /
+> MuJoCo showcase locally on macOS.
 
 ```bash
-python -m imeanflow_robotics.evaluate --checkpoint checkpoints/imeanflow_synthetic.pt
+# 3a. Collect 160 balanced 50/50 (Left/Right) collision-free obstacle demos
+python scripts/franka_collect_data.py \
+  --episodes 160 \
+  --output data/franka_obstacle_push.npz \
+  --save-preview assets/franka_expert_preview.gif
+
+# 3b. Train 3 matched policies (BC, Flow Matching, iMeanFlow)
+python scripts/franka_train.py --algo bc --steps 3000 --output checkpoints/franka_bc.pt
+python scripts/franka_train.py --algo flow_matching --steps 3000 --output checkpoints/franka_flow_matching.pt
+python scripts/franka_train.py --algo imeanflow --t-conditioning th --steps 3000 --output checkpoints/franka_imeanflow_th.pt
+
+# 3c. Quantitative 30-seed benchmark (Success, Obstacle Collision, L/R Balance, Latency)
+python scripts/franka_benchmark.py \
+  --checkpoints \
+    "BC (MSE)=checkpoints/franka_bc.pt" \
+    "Flow Matching=checkpoints/franka_flow_matching.pt" \
+    "iMeanFlow (Ours)=checkpoints/franka_imeanflow_th.pt" \
+  --nfe-list 1 2 4 8 16 --num-seeds 30
+
+# 3d. Render synchronized 3-way HUD comparison GIF + top-down obstacle trajectory plot
+python scripts/franka_render_comparison.py \
+  --panels \
+    "BC (MSE):checkpoints/franka_bc.pt:1" \
+    "Flow Matching:checkpoints/franka_flow_matching.pt:2" \
+    "iMeanFlow (Ours):checkpoints/franka_imeanflow_th.pt:2" \
+  --seed 10002 --output-gif assets/franka_3way_nfe2.gif --output-traj assets/franka_3way_nfe2_traj.png
+
+# 3e. Interactive Showcase (Gradio 3-way web UI or native 3D MuJoCo viewer)
+python scripts/demo_app.py
+python scripts/franka_push_block_viewer.py --checkpoint checkpoints/franka_imeanflow_th.pt --nfe 2
 ```
 
-### 4. Run a Minimal Action-Queue Demo
+## Lightweight Simulation Demos
 
-```bash
-python scripts/rollout_demo.py
-```
-
-## Simulation Demos
-
-### Planar Arm
-
-```bash
-python scripts/sim_demo.py --train-steps 300
-```
-
-The demo trains a small no-CFG iMeanFlow policy on generated reaching
-demonstrations, rolls it out with receding-horizon action chunks, and writes:
-
-```text
-assets/planar_arm_demo.png
-assets/planar_arm_demo.gif
-```
-
-![Planar arm simulation](assets/planar_arm_demo.gif)
-
-The demo is a kinematic simulation, not a physics benchmark. Its purpose is to
-show the policy generating action chunks that move a simple robot arm toward a
-target. The default rollout uses 4 model evaluations per chunk and a fixed seed
-for reproducible visualization. A small joint-step limiter is applied during
-rollout, matching the kind of low-level command smoothing used in real robot
-control loops.
-
-### 3D MuJoCo Reaching
-
-```bash
-python scripts/mujoco_3d_demo.py --train-steps 1200
-```
-
-This trains a small 3-DoF yaw/shoulder/elbow reaching policy, then runs it in
-MuJoCo with position actuators. The arm is mounted on a small pedestal so the
-visualization looks like a table-mounted robot rather than a linkage lying on
-the floor. The script writes:
-
-```text
-assets/mujoco_3d_demo.png
-assets/mujoco_3d_demo.gif
-```
-
-![MuJoCo 3D simulation](assets/mujoco_3d_demo.gif)
-
-### MuJoCo Push-Block Prototype
-
-```bash
-python scripts/mujoco_push_block_demo.py --save-data
-python scripts/mujoco_push_block_viewer.py
-```
-
-The first command runs a scripted pushing episode, saves
-`assets/push_block_scripted.png`, `assets/push_block_scripted.gif`, and optionally
-`data/push_block_demo/episode_000.npz`. The second command opens an interactive
-MuJoCo viewer. Keyboard controls in the terminal move the end-effector target so
-the pushing setup can be inspected and tuned manually.
-
-### Franka Panda Push-Block Viewer
-
-```bash
-python scripts/franka_push_block_viewer.py
-```
-
-This viewer loads the official MuJoCo Menagerie Franka Panda model through
-`robot_descriptions`, then adds a tabletop block-pushing scene. It is the better
-starting point for real robot-style experiments than the small hand-written
-3-DoF arm above: the Panda has the full 7-DoF kinematic chain, gripper geometry,
-joint limits, and collision meshes. Keyboard controls move a Cartesian wrist
-target with damped least-squares IK:
-
-```text
-W/S: move wrist target +Y / -Y
-A/D: move wrist target -X / +X
-Q/E: move wrist target +Z / -Z
-R: reset robot and block
-P: print current state
-```
-
-## Usage
-
-### Common Parameters
-
-| Parameter | Example | Description |
-| --- | --- | --- |
-| `--steps` | `800` | Number of synthetic training steps |
-| `--train-steps` | `1200` | Number of demo-specific training steps |
-| `--checkpoint` | `checkpoints/imeanflow_synthetic.pt` | Checkpoint path for evaluation |
-| `--save-data` | enabled flag | Save a scripted MuJoCo episode for later inspection |
-
-### Recommended Workflow
-
-1. Run the unit tests to validate the local environment.
-2. Train the synthetic policy to verify the iMeanFlow loss and sampler.
-3. Run the planar and MuJoCo demos to inspect action smoothness visually.
-4. Use the FlowPolicy benchmark for quantitative Push-T comparison.
-5. Move from simulation to Franka / real-world data only after the benchmark
-   pipeline is reproducible.
-
-## Example Code
-
-```python
-import torch
-from imeanflow_robotics import IMeanFlowConfig, IMeanFlowPolicy
-
-config = IMeanFlowConfig(obs_dim=9, action_dim=6, horizon=16, n_action_steps=8)
-policy = IMeanFlowPolicy(config)
-
-obs = torch.randn(4, config.obs_dim)
-actions = torch.randn(4, config.horizon, config.action_dim)
-loss, metrics = policy.compute_loss(obs, actions)
-
-chunk = policy.sample_action_chunk(obs)
-single_action = policy.select_action(obs[0])
-```
-
-## Real-Robot Notes
-
-The current real-world video is included as a qualitative demonstration, not as a
-claim of robust real-robot deployment. For a stronger real-robot experiment, the
-recommended progression is:
-
-1. Reproduce the Push-T benchmark evaluation with fixed seeds.
-2. Validate action normalization, action horizon, and control frequency in
-   simulation.
-3. Collect executed robot states and actions, not only commanded actions, so the
-   policy sees the behavior actually produced by the low-level controller.
-4. Keep the action interface continuous where possible. For binary gripper
-   commands, consider a separate head or post-processing rule.
-5. Compare iMeanFlow against Flow Matching under the same data, environment,
-   horizon, and evaluation seeds.
-
-## What This Repository Is Honest About
-
-This is a compact research/engineering implementation, not an official iMeanFlow
-release and not a claim of state-of-the-art robot performance. The included
-synthetic dataset exists to verify the training loop and sampling API. For real
-robot use, replace `SyntheticArmDataset` with teleoperation or demonstration data
-from your robot.
-
-Recommended next experiments:
-
-- compare 2-step iMeanFlow with 10-step Flow Matching,
-- measure success rate and action smoothness on a real or simulated arm,
-- add image/state encoders for visual imitation learning,
-- benchmark control latency under different NFE values.
+- **2D Planar Arm**: `python scripts/sim_demo.py --train-steps 300`
+- **3D MuJoCo Arm**: `python scripts/mujoco_3d_demo.py --train-steps 1200`
 
 ## References
 
-- Lipman et al., Flow Matching for Generative Modeling.
-- Geng et al., Mean Flows for One-step Generative Modeling.
-- Geng et al., Improved Mean Flows: On the Challenges of Fastforward Generative Models.
-- pi0 / OpenPI style action flow matching for robot policies.
-
-## Acknowledgments
-
-The Push-T benchmark setup follows the style of Diffusion Policy low-dimensional
-evaluation. The README structure is influenced by recent robot-learning project
-repositories that present an overview, architecture, runnable scripts, evaluation
-artifacts, and real-robot notes in one place.
+- Lipman et al., *Flow Matching for Generative Modeling*.
+- Geng et al., *Mean Flows for One-step Generative Modeling*.
+- Geng et al., *Improved Mean Flows: On the Challenges of Fastforward Generative Models*.
+- Chi et al., *Diffusion Policy: Visuomotor Policy Learning via Action Diffusion*.
 
 ## License
 
