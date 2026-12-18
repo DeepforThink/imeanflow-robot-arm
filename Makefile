@@ -38,6 +38,12 @@ franka-peg:
 franka-peg-reinflow:
 	python scripts/franka_peg_reinflow_ppo.py --pretrained checkpoints/franka_peg_imeanflow.pt --num-steps 1 --iterations 18
 
+franka-stack:
+	python scripts/franka_stack_pipeline.py --episodes 120 --train-steps 2500 --eval-seeds 30
+
+franka-stack-reinflow:
+	python scripts/franka_stack_reinflow_ppo.py --pretrained checkpoints/franka_stack_imeanflow.pt --num-steps 1 --iterations 16 --sigma-start 0.018 --sigma-end 0.006 --policy-lr 4e-6 --ref-anchor 1.2
+
 franka-bench:
 	python scripts/franka_benchmark.py \
 		--checkpoints \

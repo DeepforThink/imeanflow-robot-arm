@@ -219,6 +219,40 @@ python scripts/franka_peg_reinflow_ppo.py --pretrained checkpoints/franka_peg_im
 
 ![Franka Peg Unplug-and-Insert Precision vs NFE](assets/franka_peg_pareto.png)
 
+## 7-DoF Franka Panda Precision Block Stacking (Fine Manipulation)
+
+To test millimeter-precision delicate placement under gravity, the fourth Franka
+suite tasks the 7-DoF Panda with picking a 3.2 cm orange cube, aligning it over
+a randomized 3.8 cm blue base cube, placing gently without toppling the base,
+and retracting so the 2-tier tower stands completely free (30 held-out seeds):
+
+| Method | NFE | Lift Rate (%) | Stack Success (%) | XY Err (mm) | Latency (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| BC (MSE Regression) | 1 | 100.0% | 96.7% | 4.1 | 0.60 |
+| Flow Matching (IL) | 1 | 60.0% | 6.7% | 121.1 | 0.65 |
+| iMeanFlow (IL) | 1 | 100.0% | 86.7% | 20.6 | 0.73 |
+| **iMeanFlow + 1-Step ReinFlow PPO** | **1** | **100.0%** | **86.7%** | **17.9** | **0.69** |
+| Flow Matching (IL) | 2 | 100.0% | 96.7% | 5.8 | 1.22 |
+| **iMeanFlow (IL)** | **2** | **100.0%** | **100.0%** | **2.9** | **1.29** |
+| Flow Matching (IL) | 16 | 100.0% | 100.0% | 2.7 | 9.31 |
+
+- **13× 1-NFE gap vs. Flow Matching**: At **1-NFE (0.69 ms)**, Flow Matching
+  collapses to **6.7%** (`121.1 mm` error), while iMeanFlow reaches **86.7%**
+  and 1-Step ReinFlow PPO further tightens 1-NFE alignment error (`20.6 mm → 17.9 mm`,
+  reaching `12.8 mm` during online RL).
+- **Sub-3mm accuracy in 2 steps**: At **2-NFE (1.29 ms)**, iMeanFlow achieves
+  **100.0% (30/30)** free-standing stacking with **2.9 mm** center alignment —
+  matching 16-step Flow Matching (`2.7 mm`, `9.31 ms`) at **7.2× lower latency**.
+
+```bash
+python scripts/franka_stack_pipeline.py --episodes 120 --train-steps 2500 --eval-seeds 30
+python scripts/franka_stack_reinflow_ppo.py --pretrained checkpoints/franka_stack_imeanflow.pt --num-steps 1 --iterations 16 --sigma-start 0.018 --sigma-end 0.006 --policy-lr 4e-6 --ref-anchor 1.2
+```
+
+![Franka Precision Stacking 3-Way 1-NFE Comparison](assets/franka_stack_reinflow_nfe1.gif)
+
+![Franka Precision Stacking Success and Error vs NFE](assets/franka_stack_pareto.png)
+
 ### 3. End-to-End 3-Way Franka Pipeline (~7–10 min on Apple Silicon or Free Colab T4)
 
 > **Recommended Workflow**: Run [`notebooks/colab_train_and_benchmark.ipynb`](notebooks/colab_train_and_benchmark.ipynb)
