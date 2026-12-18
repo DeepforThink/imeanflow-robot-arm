@@ -191,24 +191,31 @@ to the bottom, and releases it upright (30 held-out seeds):
 
 | Method | NFE | Extract Rate (%) | Insert Success (%) | Align Err (mm) | Latency (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Flow Matching | 1 | 83.3% | 16.7% | 98.0 | 0.59 |
-| **iMeanFlow (Ours)** | **1** | **100.0%** | **30.0%** | **20.5** | **0.70** |
-| Flow Matching | 2 | 100.0% | 96.7% | 10.5 | 1.26 |
-| **iMeanFlow (Ours)** | **2** | **100.0%** | **90.0%** | **10.5** | **1.29** |
-| Flow Matching | 4 | 100.0% | 100.0% | 10.5 | 2.42 |
-| **iMeanFlow (Ours)** | **4** | **100.0%** | **96.7%** | **10.5** | **2.53** |
+| Flow Matching | 1 | 83.3% | 16.7% | 98.0 | 0.69 |
+| iMeanFlow (IL) | 1 | 100.0% | 30.0% | 20.5 | 0.68 |
+| **iMeanFlow + 1-Step ReinFlow PPO** | **1** | **100.0%** | **76.7%** | **14.3** | **0.70** |
+| Flow Matching | 2 | 100.0% | 96.7% | 10.5 | 1.28 |
+| iMeanFlow (IL) | 2 | 100.0% | 90.0% | 10.5 | 1.29 |
+| **iMeanFlow + 1-Step ReinFlow PPO** | **2** | **100.0%** | **100.0%** | **9.7** | **1.31** |
+| Flow Matching | 4 | 100.0% | 100.0% | 10.5 | 2.50 |
+| **iMeanFlow + 1-Step ReinFlow PPO** | **4** | **100.0%** | **100.0%** | **9.6** | **2.49** |
+| Flow Matching | 16 | 100.0% | 100.0% | 10.3 | 9.37 |
 
-- At **1-NFE (0.70 ms)**, Flow Matching drops/misses badly (**16.7% insert, 98.0 mm**),
-  while iMeanFlow achieves **100.0% extraction**, **1.8× higher 1-step insertion
-  (30.0%)**, and **4.8× lower alignment error (20.5 mm)**.
-- At **2–4 NFE (1.29–2.53 ms)**, iMeanFlow reaches **90.0%–96.7%** full
-  unplug-and-insert success with **10.5 mm** alignment accuracy.
+- **1-Step ReinFlow PPO** fine-tunes the 1-NFE policy online in **93 seconds**
+  (18 iterations), boosting **1-NFE insertion from 30.0% → 76.7% (+46.7%, 4.6×
+  over 1-NFE Flow Matching)** and cutting alignment error from **20.5 mm → 14.3 mm**.
+- Gains generalize across all NFE levels: **NFE=2 hits 100.0% (30/30)** with
+  **9.7 mm** precision (tighter than 16-step Flow Matching's 10.3 mm at 7.2×
+  lower latency), and **NFE=4 hits 100.0% at 9.6 mm**.
 
 ```bash
 python scripts/franka_peg_pipeline.py --episodes 120 --train-steps 2500 --eval-seeds 30
+python scripts/franka_peg_reinflow_ppo.py --pretrained checkpoints/franka_peg_imeanflow.pt --num-steps 1 --iterations 18
 ```
 
-![Franka Peg Unplug-and-Insert 1-NFE Comparison](assets/franka_peg_comparison.gif)
+![Franka Peg 1-Step ReinFlow Online Learning Curve](assets/franka_peg_reinflow_curve.png)
+
+![Franka Peg 3-Way 1-NFE Before/After Comparison](assets/franka_peg_reinflow_nfe1.gif)
 
 ![Franka Peg Unplug-and-Insert Precision vs NFE](assets/franka_peg_pareto.png)
 
