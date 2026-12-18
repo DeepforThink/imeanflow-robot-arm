@@ -66,7 +66,24 @@ action_chunk = unnormalize(z)
 Both policies use the same `LinearNormalizer` (saved inside `state_dict`) and
 EMA shadow weights (`EMAModel`).
 
-## 5. Why No CFG?
+## 5. Online 2-Step ReinFlow PPO (IL + RL Fine-Tuning)
+
+Because iMeanFlow generates action chunks in $K = 2$ steps, we can turn the
+2-step Euler sampler into a stochastic denoising MDP by injecting small
+Gaussian exploration noise $\sigma_k$ at each step:
+
+$$\mu_k = z^{(k)} - h_k\, u_\theta(z^{(k)}, t_k, h_k, \text{obs}), \qquad z^{(k+1)} \sim \mathcal{N}(\mu_k, \sigma_k^2 I)$$
+
+This gives an exact closed-form joint log-probability over the 2-step chain
+without expensive ODE divergence estimation:
+
+$$\log \pi_\theta(z^{(1)}, z^{(2)} \mid z^{(0)}, \text{obs}) = \log \mathcal{N}(z^{(1)}; \mu_0, \sigma_0^2 I) + \log \mathcal{N}(z^{(2)}_{:T_a}; \mu_{1,:T_a}, \sigma_1^2 I)$$
+
+We optimize `u_head` end-to-end with clipped PPO + GAE over dense obstacle-aware
+chunk rewards and a reference-policy MSE anchor $\beta_{\text{ref}}\,\|u_\theta - u_{\text{ref}}\|^2$
+to preserve both Left and Right multimodal routes.
+
+## 6. Why No CFG?
 
 Classifier-free guidance amplifies weak text/class prompts in image generation
 but requires an unconditional branch. Robot action generation is strongly

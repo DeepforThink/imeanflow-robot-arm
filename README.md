@@ -114,31 +114,45 @@ All three policies share an identical 4-layer Transformer backbone, `LinearNorma
 
 | Method | NFE | Success (%) | Obstacle Coll. (%) | Left/Right (%) | Final Err (cm) | Latency (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **BC (MSE Regression)** | 1 | 36.7% | 63.3% | 40 / 37% | 12.85 | 0.56 |
-| Flow Matching | 1 | 20.0% | 83.3% | 60 / 37% | 12.65 | 0.64 |
-| **iMeanFlow (Ours)** | **1** | **46.7%** | **63.3%** | 53 / 30% | **10.54** | 0.72 |
-| Flow Matching | 2 | 50.0% | 56.7% | 70 / 23% | 9.97 | 1.24 |
-| **iMeanFlow (Ours)** | **2** | **63.3%** | **33.3%** | **47 / 47%** | **8.36** | 1.32 |
-| Flow Matching | 4 | 56.7% | 40.0% | 63 / 37% | 8.18 | 2.36 |
-| **iMeanFlow (Ours)** | **4** | **86.7%** | **13.3%** | **47 / 53%** | **6.12** | **2.90** |
-| Flow Matching | 8 | 70.0% | 26.7% | 60 / 40% | 6.76 | 4.94 |
-| **iMeanFlow (Ours)** | **8** | **90.0%** | **3.3%** | **47 / 53%** | **6.13** | 5.03 |
-| Flow Matching | 16 | 76.7% | 20.0% | 57 / 40% | 6.82 | 9.04 |
-| iMeanFlow (Ours) | 16 | 80.0% | 13.3% | 47 / 53% | 6.79 | 10.39 |
+| **BC (MSE Regression)** | 1 | 36.7% | 63.3% | 40 / 37% | 12.85 | 0.63 |
+| Flow Matching | 1 | 20.0% | 83.3% | 60 / 37% | 12.65 | 0.68 |
+| iMeanFlow (IL) | 1 | 46.7% | 63.3% | 53 / 30% | 10.54 | 0.70 |
+| **iMeanFlow + ReinFlow PPO** | **1** | **60.0%** | **20.0%** | 10 / 73% | **9.13** | **0.72** |
+| Flow Matching | 2 | 50.0% | 56.7% | 70 / 23% | 9.97 | 1.27 |
+| iMeanFlow (IL) | 2 | 63.3% | 33.3% | 47 / 47% | 8.36 | 1.32 |
+| **iMeanFlow + ReinFlow PPO** | **2** | **86.7%** | **13.3%** | **30 / 67%** | **6.80** | **1.32** |
+| Flow Matching | 4 | 56.7% | 40.0% | 63 / 37% | 8.18 | 2.42 |
+| iMeanFlow (IL) | 4 | 86.7% | 13.3% | 47 / 53% | 6.12 | 2.56 |
+| iMeanFlow + ReinFlow PPO | 4 | 83.3% | 13.3% | 23 / 70% | 6.57 | 2.57 |
+| Flow Matching | 8 | 70.0% | 26.7% | 60 / 40% | 6.76 | 4.77 |
+| **iMeanFlow (IL)** | **8** | **90.0%** | **3.3%** | **47 / 53%** | **6.13** | **4.94** |
+| Flow Matching | 16 | 76.7% | 20.0% | 57 / 40% | 6.82 | 9.40 |
 
 - **Why not deterministic BC?** BC averages the Left and Right modes and hits the
   obstacle in **63.3%** of test episodes (only **36.7%** success).
-- **Why iMeanFlow over Flow Matching?** iMeanFlow outperforms Flow Matching at
-  every NFE (`1, 2, 4, 8, 16`), achieving **86.7% success at NFE=4 (2.90 ms)** —
-  beating even **16-step Flow Matching (76.7%, 9.04 ms)** with **4× fewer NFE**
-  and **3.1× lower latency** — and peaking at **90.0% success / 3.3% collision**
-  with near-exact **47% / 53%** multimodal balance.
+- **Why iMeanFlow over Flow Matching?** Under pure imitation learning, iMeanFlow
+  outperforms Flow Matching at every NFE (`1, 2, 4, 8, 16`), reaching **86.7%**
+  at NFE=4 and **90.0% / 3.3% collision** at NFE=8 with near-exact **47% / 53%**
+  multimodal balance.
+- **Why 2-Step ReinFlow PPO (IL + Online RL)?** Because iMeanFlow needs only
+  **2 denoising steps**, injecting Gaussian exploration noise along the 2-step
+  chain yields an exact closed-form joint log-probability for end-to-end PPO
+  (no ODE divergence estimation required). In just **18 online iterations (~2.6 min
+  on Apple Silicon M5)**, **NFE=2** climbs from **63.3% → 86.7% (+23.4%)** and
+  collision drops from **33.3% → 13.3%** — beating **16-step Flow Matching
+  (76.7%, 9.40 ms)** at **8× fewer NFE** and **7.1× lower latency** while
+  retaining both Left & Right modes (**30% / 67%**). Even **1-NFE** jumps from
+  **46.7% → 60.0%** with collisions dropping **63.3% → 20.0%**.
 
 ![Franka Multimodal Obstacle Pareto Frontier](assets/franka_nfe_pareto.png)
 
+![2-Step ReinFlow PPO Online Learning Curve](assets/franka_reinflow_curve.png)
+
 ![3-Way HUD Comparison (BC vs Flow Matching NFE=2 vs iMeanFlow NFE=2)](assets/franka_3way_nfe2.gif)
 
-![Top-Down Obstacle Trajectory Comparison](assets/franka_3way_nfe2_traj.png)
+![ReinFlow Before/After Comparison at NFE=2](assets/franka_reinflow_nfe2.gif)
+
+![ReinFlow Before/After Top-Down Trajectories](assets/franka_reinflow_nfe2_traj.png)
 
 ### 3. End-to-End 3-Way Franka Pipeline (~7–10 min on Apple Silicon or Free Colab T4)
 
@@ -159,12 +173,19 @@ python scripts/franka_train.py --algo bc --steps 3000 --output checkpoints/frank
 python scripts/franka_train.py --algo flow_matching --steps 3000 --output checkpoints/franka_flow_matching.pt
 python scripts/franka_train.py --algo imeanflow --t-conditioning th --steps 3000 --output checkpoints/franka_imeanflow_th.pt
 
-# 3c. Quantitative 30-seed benchmark (Success, Obstacle Collision, L/R Balance, Latency)
+# 3c. Optional Stage 2: Online 2-Step ReinFlow PPO fine-tuning (~2.6 min on Apple Silicon)
+python scripts/franka_reinflow_ppo.py \
+  --pretrained checkpoints/franka_imeanflow_th.pt \
+  --num-steps 2 --iterations 18 --episodes-per-iter 32 \
+  --output checkpoints/franka_imeanflow_reinflow.pt
+
+# 3d. Quantitative 30-seed benchmark (Success, Obstacle Collision, L/R Balance, Latency)
 python scripts/franka_benchmark.py \
   --checkpoints \
     "BC (MSE)=checkpoints/franka_bc.pt" \
     "Flow Matching=checkpoints/franka_flow_matching.pt" \
-    "iMeanFlow (Ours)=checkpoints/franka_imeanflow_th.pt" \
+    "iMeanFlow (IL)=checkpoints/franka_imeanflow_th.pt" \
+    "iMeanFlow + ReinFlow PPO=checkpoints/franka_imeanflow_reinflow.pt" \
   --nfe-list 1 2 4 8 16 --num-seeds 30
 
 # 3d. Render synchronized 3-way HUD comparison GIF + top-down obstacle trajectory plot

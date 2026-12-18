@@ -26,12 +26,16 @@ franka-train:
 	python scripts/franka_train.py --algo flow_matching --steps 3000
 	python scripts/franka_train.py --algo imeanflow --t-conditioning th --steps 3000
 
+franka-reinflow:
+	python scripts/franka_reinflow_ppo.py --pretrained checkpoints/franka_imeanflow_th.pt --num-steps 2 --iterations 18
+
 franka-bench:
 	python scripts/franka_benchmark.py \
 		--checkpoints \
 			"BC (MSE)=checkpoints/franka_bc.pt" \
 			"Flow Matching=checkpoints/franka_flow_matching.pt" \
-			"iMeanFlow (Ours)=checkpoints/franka_imeanflow_th.pt" \
+			"iMeanFlow (IL)=checkpoints/franka_imeanflow_th.pt" \
+			"iMeanFlow + ReinFlow PPO=checkpoints/franka_imeanflow_reinflow.pt" \
 		--nfe-list 1 2 4 8 16 --num-seeds 30
 
 franka-compare:
