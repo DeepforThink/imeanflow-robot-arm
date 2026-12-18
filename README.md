@@ -181,6 +181,37 @@ python scripts/franka_pick_pipeline.py --episodes 120 --train-steps 2500 --eval-
 
 ![Franka Pick-and-Place Precision vs NFE](assets/franka_pick_pareto.png)
 
+## 7-DoF Franka Panda Peg Unplug-and-Insert (Precision Assembly)
+
+To evaluate contact-rich precision assembly, the repository also includes a
+dual-socket **Unplug-and-Insert (插拔)** task: the 7-DoF Panda grasps a tall peg
+seated inside a 4-wall source socket, extracts it vertically (> 11.5 cm), aligns
+it over a randomized green target socket (10 mm clearance per side), inserts it
+to the bottom, and releases it upright (30 held-out seeds):
+
+| Method | NFE | Extract Rate (%) | Insert Success (%) | Align Err (mm) | Latency (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Flow Matching | 1 | 83.3% | 16.7% | 98.0 | 0.59 |
+| **iMeanFlow (Ours)** | **1** | **100.0%** | **30.0%** | **20.5** | **0.70** |
+| Flow Matching | 2 | 100.0% | 96.7% | 10.5 | 1.26 |
+| **iMeanFlow (Ours)** | **2** | **100.0%** | **90.0%** | **10.5** | **1.29** |
+| Flow Matching | 4 | 100.0% | 100.0% | 10.5 | 2.42 |
+| **iMeanFlow (Ours)** | **4** | **100.0%** | **96.7%** | **10.5** | **2.53** |
+
+- At **1-NFE (0.70 ms)**, Flow Matching drops/misses badly (**16.7% insert, 98.0 mm**),
+  while iMeanFlow achieves **100.0% extraction**, **1.8× higher 1-step insertion
+  (30.0%)**, and **4.8× lower alignment error (20.5 mm)**.
+- At **2–4 NFE (1.29–2.53 ms)**, iMeanFlow reaches **90.0%–96.7%** full
+  unplug-and-insert success with **10.5 mm** alignment accuracy.
+
+```bash
+python scripts/franka_peg_pipeline.py --episodes 120 --train-steps 2500 --eval-seeds 30
+```
+
+![Franka Peg Unplug-and-Insert 1-NFE Comparison](assets/franka_peg_comparison.gif)
+
+![Franka Peg Unplug-and-Insert Precision vs NFE](assets/franka_peg_pareto.png)
+
 ### 3. End-to-End 3-Way Franka Pipeline (~7–10 min on Apple Silicon or Free Colab T4)
 
 > **Recommended Workflow**: Run [`notebooks/colab_train_and_benchmark.ipynb`](notebooks/colab_train_and_benchmark.ipynb)

@@ -32,6 +32,9 @@ franka-reinflow:
 franka-pick:
 	python scripts/franka_pick_pipeline.py --episodes 120 --train-steps 2500 --eval-seeds 30
 
+franka-peg:
+	python scripts/franka_peg_pipeline.py --episodes 120 --train-steps 2500 --eval-seeds 30
+
 franka-bench:
 	python scripts/franka_benchmark.py \
 		--checkpoints \
