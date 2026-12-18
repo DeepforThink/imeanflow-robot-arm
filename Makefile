@@ -29,6 +29,9 @@ franka-train:
 franka-reinflow:
 	python scripts/franka_reinflow_ppo.py --pretrained checkpoints/franka_imeanflow_th.pt --num-steps 2 --iterations 18
 
+franka-pick:
+	python scripts/franka_pick_pipeline.py --episodes 120 --train-steps 2500 --eval-seeds 30
+
 franka-bench:
 	python scripts/franka_benchmark.py \
 		--checkpoints \

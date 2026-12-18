@@ -154,6 +154,33 @@ All three policies share an identical 4-layer Transformer backbone, `LinearNorma
 
 ![ReinFlow Before/After Top-Down Trajectories](assets/franka_reinflow_nfe2_traj.png)
 
+## 7-DoF Franka Panda Pick-and-Place Grasping (4-DoF Action Space)
+
+In addition to multimodal obstacle pushing, the repository includes a 4-DoF
+grasping suite (`[tip_x, tip_y, tip_z, gripper_cmd]`) where the 7-DoF Panda arm
+opens its fingers, grasps a 4.4 cm cube, lifts it > 14 cm above the table,
+carries it to a randomized green target pad, and releases it (30 held-out seeds):
+
+| Method | NFE | Lift Rate (%) | Place Success (%) | Final Err (cm) | Latency (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Flow Matching | 1 | 100.0% | 96.7% | 2.09 | 0.72 |
+| **iMeanFlow (Ours)** | **1** | **100.0%** | **100.0%** | **0.68** | **0.75** |
+| Flow Matching | 2 | 100.0% | 100.0% | 0.57 | 1.34 |
+| **iMeanFlow (Ours)** | **2** | **100.0%** | **100.0%** | **0.46** | **1.38** |
+| Flow Matching | 16 | 100.0% | 100.0% | 0.54 | 10.32 |
+
+At **1-NFE (0.75 ms)**, iMeanFlow achieves **100.0% grasp-and-place success**
+with **0.68 cm** precision — **3.1× lower placement error** than 1-NFE Flow
+Matching (2.09 cm) — and reaches **0.46 cm (4.6 mm)** accuracy at **2-NFE**.
+
+```bash
+python scripts/franka_pick_pipeline.py --episodes 120 --train-steps 2500 --eval-seeds 30
+```
+
+![Franka Pick-and-Place Side-by-Side Grasping Comparison](assets/franka_pick_comparison.gif)
+
+![Franka Pick-and-Place Precision vs NFE](assets/franka_pick_pareto.png)
+
 ### 3. End-to-End 3-Way Franka Pipeline (~7–10 min on Apple Silicon or Free Colab T4)
 
 > **Recommended Workflow**: Run [`notebooks/colab_train_and_benchmark.ipynb`](notebooks/colab_train_and_benchmark.ipynb)
